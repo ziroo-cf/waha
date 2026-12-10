@@ -85,7 +85,7 @@ fun SearchOverlay(
                         .weight(1f)
                         .focusRequester(focusRequester),
                     shape = RoundedCornerShape(100.dp),
-                    placeholder = { Text("ابحث عن فيديو هنا", color = WahaTextMuted) },
+                    placeholder = { Text("فلونة، أناشيد..", color = WahaTextMuted) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = WahaTextMuted) },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
@@ -113,7 +113,7 @@ fun SearchOverlay(
                     val recentQueries = RecentSearchesStore.recentQueries
                     if (recentQueries.isEmpty()) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("اكتب عنوان الفيديو الذي تبحث عنه", color = WahaTextMuted, fontSize = 14.sp)
+                            Text("ماذا تريد أن تشاهد؟", color = WahaTextMuted, fontSize = 14.sp)
                         }
                     } else {
                         RecentSearchesSection(

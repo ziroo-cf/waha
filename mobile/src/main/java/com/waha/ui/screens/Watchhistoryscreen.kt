@@ -53,7 +53,7 @@ fun WatchHistoryScreen(
     if (historyVideos.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
-                "لم تشاهد أي فيديو بعد — شغّل أي فيديو وسيظهر هنا",
+                "لم تشاهد أي فيديو بعد",
                 color = WahaTextMuted,
                 fontSize = 14.sp,
                 modifier = Modifier.padding(horizontal = 40.dp)

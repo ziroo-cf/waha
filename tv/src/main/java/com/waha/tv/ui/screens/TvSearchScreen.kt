@@ -146,7 +146,7 @@ fun TvSearchScreen(
         Box(modifier = Modifier.weight(1f)) {
             when {
                 query.isBlank() && recentQueries.isEmpty() -> TvMessage(
-                    "اكتب عنوان الفيديو بالأسفل باستخدام أسهم الريموت"
+                    "ماذا تريد أن تشاهد؟"
                 )
 
                 query.isBlank() -> TvRecentSearches(
@@ -168,7 +168,7 @@ fun TvSearchScreen(
                         .testTag(TvTestTags.SearchResults)
                 )
 
-                results.query == query -> TvMessage("لم نجد أي نتائج لـ \"$query\"")
+                results.query == query -> TvMessage("لم نجد \"$query\"")
 
                 // The first search is still in flight: show nothing rather than a
                 // message that the next frame will contradict.
@@ -198,7 +198,7 @@ private fun TvQueryField(query: String) {
     ) {
         if (query.isEmpty()) {
             Text(
-                text = "اكتب باستخدام لوحة المفاتيح بالأسفل",
+                text = "فلونة، أناشيد..",
                 color = WahaTvColors.TextMuted,
                 style = MaterialTheme.typography.bodyLarge
             )

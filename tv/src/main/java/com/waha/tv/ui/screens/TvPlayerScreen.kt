@@ -53,6 +53,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -72,12 +73,14 @@ import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import coil.compose.AsyncImage
 import com.waha.data.SavedVideosStore
 import com.waha.data.WatchHistoryStore
 import com.waha.domain.PlaybackResolver
 import com.waha.domain.VideoItem
 import com.waha.domain.VideoSuggestionsEngine
 import com.waha.domain.WahaPlayer
+import com.waha.domain.displayThumbnailUrl
 import com.waha.domain.formatPlaybackTime
 import com.waha.domain.toMediaSource
 import com.waha.tv.TvCardMeta
@@ -175,6 +178,9 @@ fun TvPlayerScreen(
     val panelFocusRequester = remember { FocusRequester() }
 
     var playback by remember(video.id) { mutableStateOf<TvPlaybackState>(TvPlaybackState.Loading) }
+    // False until the first frame is on screen. The surface is black before that, so
+    // the video's own thumbnail stands in for the picture.
+    var firstFrameRendered by remember(video.id) { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
     // True while ExoPlayer is refilling its buffer — after a seek, or when the network
     // dips. Nothing else tells the viewer why the picture stopped.
@@ -219,6 +225,10 @@ fun TvPlayerScreen(
                 isBuffering = state == Player.STATE_BUFFERING
             }
 
+            override fun onRenderedFirstFrame() {
+                firstFrameRendered = true
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 playback = TvPlaybackState.Error
             }
@@ -239,6 +249,7 @@ fun TvPlayerScreen(
             ?: player.currentPosition.coerceAtLeast(0L)
         pendingResumeMs = 0L
         playback = TvPlaybackState.Loading
+        firstFrameRendered = false
         val source = PlaybackResolver.resolve(video)
         if (source == null) {
             playback = TvPlaybackState.Error
@@ -429,27 +440,47 @@ fun TvPlayerScreen(
                 .background(Color.Black)
         )
 
-        when (playback) {
-            TvPlaybackState.Loading -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(
-                        color = WahaTvColors.Accent,
-                        modifier = Modifier.testTag(TvTestTags.PlayerBuffering)
-                    )
-                }
+        // Resolving the stream and warming the decoder both happen before the first
+        // frame lands, and the surface is black until then. The video's own thumbnail
+        // fills the screen instead, with the loading circle over it.
+        if (playback != TvPlaybackState.Error && !firstFrameRendered) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                AsyncImage(
+                    model = video.displayThumbnailUrl(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black)
+                )
+                // A light scrim keeps the circle readable over a bright picture.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.35f))
+                )
+                CircularProgressIndicator(
+                    color = WahaTvColors.Accent,
+                    modifier = Modifier.testTag(TvTestTags.PlayerBuffering)
+                )
             }
+        }
+
+        when (playback) {
+            TvPlaybackState.Loading,
+            TvPlaybackState.Playing -> Unit
 
             TvPlaybackState.Error -> Column(
                 modifier = Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "تعذّر تشغيل الفيديو",
+                    text = "مشكل في الفيديو",
                     color = WahaTvColors.TextWarm,
                     style = MaterialTheme.typography.titleLarge.playerSized(23f, 30f)
                 )
                 Text(
-                    text = "اضغط رجوع للخروج، أو اختر فيديو اخر",
+                    text = "اختر فيديو اخر",
                     color = WahaTvColors.TextMuted,
                     style = MaterialTheme.typography.bodyMedium.playerSized(18f, 26f),
                     modifier = Modifier.padding(top = 8.dp)
@@ -459,10 +490,10 @@ fun TvPlayerScreen(
             TvPlaybackState.Playing -> Unit
         }
 
-        // The circle the phone player shows while a stream fills: fast-forwarding, or a
-        // network that has not caught up, stops the picture without saying why. It takes
-        // the middle only while there is nothing else to say there.
-        if (playback == TvPlaybackState.Playing && isBuffering) {
+        // Once the picture is up, a buffer — fast-forwarding, or a network that has not
+        // caught up — stops it without saying why. The first frame's own circle comes
+        // from the thumbnail overlay above.
+        if (playback == TvPlaybackState.Playing && isBuffering && firstFrameRendered) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(
                     color = WahaTvColors.Accent,
@@ -489,8 +520,8 @@ fun TvPlayerScreen(
         // The one control a viewer looks for sits dead centre: pause while the video
         // runs, play while it is held. A seek does not replace it — the arrow belongs at
         // the side the seek moves towards, so the two never stack on one another.
-        if (playback == TvPlaybackState.Playing && !panelVisible && !isBuffering &&
-            feedback == null && (overlayVisible || !isPlaying)
+        if (playback == TvPlaybackState.Playing && firstFrameRendered && !panelVisible &&
+            !isBuffering && feedback == null && (overlayVisible || !isPlaying)
         ) {
             PlayerCenterOverlay(
                 isPlaying = isPlaying,
@@ -789,12 +820,18 @@ internal fun PlayerPanel(
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
+    val layoutDirection = LocalLayoutDirection.current
     // The first "شاهد المزيد" card: the transport row hands the remote to it on a down
     // press, whichever control the viewer was on.
     val firstSuggestionRequester = remember { FocusRequester() }
     // Which band the remote is in, so a down press walks into the cards and does not
     // bounce back out of them.
     var inSuggestions by remember { mutableStateOf(false) }
+    // Where the remote is inside each band: the card's index in the rail, and the
+    // transport row's control from [TransportRewind] to [TransportSave]. A sideways
+    // press at either end is rejected instead of handed to the focus search.
+    var focusedSuggestion by remember { mutableIntStateOf(-1) }
+    var focusedControl by remember { mutableIntStateOf(-1) }
 
     Column(
         modifier = modifier
@@ -817,13 +854,22 @@ internal fun PlayerPanel(
                     }
 
                     Key.DirectionLeft, Key.DirectionRight -> {
-                        focusManager.moveFocus(
-                            if (event.key == Key.DirectionLeft) {
-                                FocusDirection.Left
-                            } else {
-                                FocusDirection.Right
-                            }
-                        )
+                        val right = event.key == Key.DirectionRight
+                        // This screen reads right to left, so a right press walks back
+                        // through the cards. At either end of either band there is no
+                        // next control inside the panel, and the focus search would
+                        // slide off onto the page hidden behind the player. Drop the
+                        // press there instead.
+                        val step = if (right == (layoutDirection == LayoutDirection.Rtl)) -1 else 1
+                        val position = if (inSuggestions) focusedSuggestion else focusedControl
+                        val last = if (inSuggestions) suggestions.lastIndex else TransportSave
+                        // A negative position means the panel has not placed the remote
+                        // yet: let the framework pick the nearest control.
+                        if (position < 0 || position + step in 0..last) {
+                            focusManager.moveFocus(
+                                if (right) FocusDirection.Right else FocusDirection.Left
+                            )
+                        }
                         // Consumed even when there was nowhere to move: the press must be
                         // rejected, not handed to whatever sits behind the panel.
                         true
@@ -866,7 +912,9 @@ internal fun PlayerPanel(
                         icon = TvIcons.Replay10,
                         description = "إرجاع ١٠ ثوانٍ",
                         onClick = onSeekBackward,
-                        modifier = Modifier.testTag(TvTestTags.playerControl("rewind"))
+                        modifier = Modifier
+                            .testTag(TvTestTags.playerControl("rewind"))
+                            .onFocusChanged { if (it.isFocused) focusedControl = TransportRewind }
                     )
                     PanelActionButton(
                         icon = if (isPlaying) TvIcons.Pause else TvIcons.PlayArrow,
@@ -874,17 +922,26 @@ internal fun PlayerPanel(
                         onClick = onTogglePlayback,
                         primary = true,
                         focusRequester = initialFocusRequester,
-                        modifier = Modifier.testTag(TvTestTags.playerControl("play_pause"))
+                        modifier = Modifier
+                            .testTag(TvTestTags.playerControl("play_pause"))
+                            .onFocusChanged { if (it.isFocused) focusedControl = TransportPlayPause }
                     )
                     PanelActionButton(
                         icon = TvIcons.Forward10,
                         description = "تقديم ١٠ ثوانٍ",
                         onClick = onSeekForward,
-                        modifier = Modifier.testTag(TvTestTags.playerControl("forward"))
+                        modifier = Modifier
+                            .testTag(TvTestTags.playerControl("forward"))
+                            .onFocusChanged { if (it.isFocused) focusedControl = TransportForward }
                     )
                 }
 
-                SavePill(videoId = videoId)
+                SavePill(
+                    videoId = videoId,
+                    modifier = Modifier.onFocusChanged {
+                        if (it.isFocused) focusedControl = TransportSave
+                    }
+                )
             }
 
             if (suggestions.isNotEmpty()) {
@@ -904,11 +961,15 @@ internal fun PlayerPanel(
                         TvVideoCard(
                             video = suggestion,
                             onClick = { onVideoSelect(suggestion) },
-                            modifier = if (index == 0) {
-                                Modifier.focusRequester(firstSuggestionRequester)
-                            } else {
-                                Modifier
-                            },
+                            modifier = Modifier
+                                .then(
+                                    if (index == 0) {
+                                        Modifier.focusRequester(firstSuggestionRequester)
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .onFocusChanged { if (it.isFocused) focusedSuggestion = index },
                             width = 240.dp,
                             isSaved = suggestion.id in savedIds
                         )
@@ -918,6 +979,12 @@ internal fun PlayerPanel(
         }
     }
 }
+
+/** The transport row's control order in the panel's key handling. */
+private const val TransportRewind = 0
+private const val TransportPlayPause = 1
+private const val TransportForward = 2
+private const val TransportSave = 3
 
 /** The panel's ink: the near-black that sits on a white selected pill. */
 private val PanelInk = Color(0xFF0B0F0D)
@@ -1055,7 +1122,7 @@ private fun PanelPill(
  * save made here appears in المكتبة on both apps.
  */
 @Composable
-private fun SavePill(videoId: String) {
+private fun SavePill(videoId: String, modifier: Modifier = Modifier) {
     // Reading the snapshot list subscribes the pill to saves made anywhere else.
     val isSaved = SavedVideosStore.isSaved(videoId)
 
@@ -1064,6 +1131,6 @@ private fun SavePill(videoId: String) {
         selected = isSaved,
         onClick = { SavedVideosStore.toggle(videoId) },
         leadingIcon = if (isSaved) TvIcons.Bookmark else TvIcons.BookmarkBorder,
-        modifier = Modifier.testTag(TvTestTags.playerControl("save"))
+        modifier = modifier.testTag(TvTestTags.playerControl("save"))
     )
 }

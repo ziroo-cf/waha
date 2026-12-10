@@ -34,7 +34,7 @@ fun SavedVideosScreen(
     if (savedVideos.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
-                "لم تحفظ أي فيديو بعد — اضغط على أيقونة الحفظ بأي فيديو",
+                "لم تحفظ أي فيديو بعد",
                 color = WahaTextMuted,
                 fontSize = 14.sp,
                 modifier = Modifier.padding(horizontal = 40.dp)

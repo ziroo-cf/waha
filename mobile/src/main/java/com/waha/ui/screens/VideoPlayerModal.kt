@@ -48,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +64,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
 import com.waha.data.PlayerPreferencesStore
 import com.waha.data.SavedVideosStore
 import com.waha.data.WatchHistoryStore
@@ -70,6 +72,7 @@ import com.waha.domain.PlaybackResolver
 import com.waha.domain.VideoItem
 import com.waha.domain.VideoSuggestionsEngine
 import com.waha.domain.WahaPlayer
+import com.waha.domain.displayThumbnailUrl
 import com.waha.domain.formatPlaybackTime
 import com.waha.domain.toMediaSource
 import com.waha.ui.theme.WahaCardBg
@@ -169,6 +172,9 @@ fun VideoPlayerModal(
     // to) the shared preference instead of resetting on every open.
     var qualityHeight by remember { mutableStateOf(PlayerPreferencesStore.qualityHeight.value) }
     var playback by remember(video.id) { mutableStateOf<PlaybackState>(PlaybackState.Loading) }
+    // False until the first frame is on screen. The surface is black before that, so
+    // the video's own thumbnail stands in for the picture.
+    var firstFrameRendered by remember(video.id) { mutableStateOf(false) }
     var retryKey by remember { mutableStateOf(0) }
 
     // New player states: buffering, ended, double-tap feedback, resume position.
@@ -208,6 +214,10 @@ fun VideoPlayerModal(
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
                 isEnded = state == Player.STATE_ENDED
+            }
+
+            override fun onRenderedFirstFrame() {
+                firstFrameRendered = true
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -250,6 +260,7 @@ fun VideoPlayerModal(
     // Resolve a playable stream whenever the video, retry, or quality changes.
     LaunchedEffect(video.id, retryKey, qualityHeight) {
         playback = PlaybackState.Loading
+        firstFrameRendered = false
         player.stop()
         player.clearMediaItems()
 
@@ -439,12 +450,31 @@ fun VideoPlayerModal(
                     }
                 }
 
-                when (val state = playback) {
-                    is PlaybackState.Loading -> CircularProgressIndicator(
+                // The stream has to resolve and the decoder warm up before the first
+                // frame arrives, and the surface is black until then. The video's own
+                // thumbnail fills it, with the loading circle over the picture.
+                if (playback !is PlaybackState.Error && !firstFrameRendered) {
+                    AsyncImage(
+                        model = video.displayThumbnailUrl(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black)
+                    )
+                    // A light scrim keeps the circle readable over a bright picture.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.35f))
+                    )
+                    CircularProgressIndicator(
                         color = WahaTeal,
                         modifier = Modifier.align(Alignment.Center)
                     )
+                }
 
+                when (val state = playback) {
                     is PlaybackState.Error -> Column(
                         modifier = Modifier.align(Alignment.Center),
                         horizontalAlignment = Alignment.CenterHorizontally

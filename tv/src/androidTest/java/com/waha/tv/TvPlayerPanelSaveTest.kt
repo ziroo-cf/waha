@@ -219,4 +219,26 @@ class TvPlayerPanelSaveTest {
 
         assertEquals("right must be rejected at the row's start", TvTestTags.card("s1"), focusedTag())
     }
+
+    /**
+     * The rail walks both ways — left leaves the first card for the next one, right
+     * comes back — and is rejected at its far end, where the focus search would
+     * otherwise move the remote to a control behind the player.
+     */
+    @Test
+    fun theRailWalksBothWaysAndStopsAtItsEnds() {
+        showPanelWithSuggestions()
+
+        rule.onNodeWithTag(TvTestTags.card("s1")).requestFocus()
+
+        rule.pressDPadKey(Key.DirectionLeft)
+        assertEquals("left must move into the row", TvTestTags.card("s2"), focusedTag())
+
+        rule.pressDPadKey(Key.DirectionRight)
+        assertEquals("right must move back", TvTestTags.card("s1"), focusedTag())
+
+        rule.onNodeWithTag(TvTestTags.card("s3")).requestFocus()
+        rule.pressDPadKey(Key.DirectionLeft)
+        assertEquals("left must be rejected at the row's end", TvTestTags.card("s3"), focusedTag())
+    }
 }
